@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+venv/
+.env
+.vscode/
+.idea/
+
+# datasets
+*.csv
+
+# models
+*.pkl
+
+# system
+.DS_Store
+Thumbs.db

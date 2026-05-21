@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>APT Pulse: Threat Prediction System</title>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+
+<style>
+body {
+    margin: 0;
+    font-family: 'Inter', sans-serif;
+    background: radial-gradient(circle at top, #0a0f1f, #05070f);
+    color: #e6edf3;
+    display: flex;
+}
+
+/* ===== ТВОЙ СТИЛЬ (НЕ ТРОГАЕМ) ===== */
+.sidebar { width: 230px; background: linear-gradient(180deg, #0c1224, #05070f); padding: 25px; height: 100vh; }
+.sidebar h2 { color: #4ea1ff; }
+.sidebar p { opacity: 0.7; cursor:pointer; }
+
+.main { flex: 1; padding: 25px; }
+
+.status-bar { display:flex; justify-content:space-between; margin-bottom:15px; opacity:0.8; }
+
+.card {
+    background: rgba(255,255,255,0.03);
+    backdrop-filter: blur(10px);
+    padding: 20px;
+    margin: 12px 0;
+    border-radius: 12px;
+    border: 1px solid rgba(255,255,255,0.05);
+}
+
+.grid { display:grid; grid-template-columns: repeat(2,1fr); gap:15px; }
+
+button {
+    background: linear-gradient(135deg,#4ea1ff,#2563eb);
+    border:none; padding:10px 20px; color:white;
+    border-radius:8px; cursor:pointer; font-weight:600;
+}
+
+.upload-box {
+    border:2px dashed rgba(255,255,255,0.2);
+    padding:30px; text-align:center; border-radius:12px;
+    cursor:pointer;
+}
+
+.alert { text-align:center; font-weight:bold; padding:15px; border-radius:10px; }
+
+.progress-bar { height:12px; background:rgba(255,255,255,0.05); border-radius:10px; }
+#threatFill { height:100%; width:0%; background:linear-gradient(90deg,green,orange,red); }
+
+.loader {
+    position:fixed; width:100%; height:100%;
+    background: rgba(5,7,15,0.9);
+    display:none; justify-content:center; align-items:center;
+}
+
+.spinner {
+    width:50px;height:50px;border:4px solid rgba(255,255,255,0.1);
+    border-top:4px solid #4ea1ff;border-radius:50%;
+    animation:spin 1s linear infinite;
+}
+@keyframes spin { to {transform:rotate(360deg);} }
+
+/* ===== LLM CHAT ===== */
+.chat-btn {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    width: 60px;
+    height: 60px;
+    border-radius: 50%;
+    font-size: 24px;
+}
+
+.chat-box {
+    position: fixed;
+    bottom: 90px;
+    right: 20px;
+    width: 360px;
+    height: 500px;
+    background: #0c1224;
+    border-radius: 12px;
+    display: none;
+    flex-direction: column;
+    border:1px solid rgba(255,255,255,0.1);
+}
+
+.chat-messages {
+    flex:1;
+    overflow-y:auto;
+    padding:10px;
+
+    display: flex;
+    flex-direction: column;
+}
+
+/* контейнеры */
+.msg-user { text-align:right; margin:6px 0; }
+.msg-bot { text-align:left; margin:6px 0; }
+
+/* 🔥 ГЛАВНЫЙ ФИКС */
+.msg-user span,
+.msg-bot span {
+    display: inline-block;
+    max-width: 75%;
+    padding:8px;
+    border-radius:8px;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+/* цвета оставляем */
+.msg-user span {
+    background:#4ea1ff;
+}
+
+.msg-bot span {
+    background:#1f2937;
+}
+
+.chat-input {
+    display:flex;
+    padding:10px;
+}
+
+.chat-input input {
+    flex:1;
+}
+
+.ai-box {
+    white-space: pre-wrap;
+    background: rgba(0,0,0,0.3);
+    padding:15px;
+    border-radius:10px;
+    margin-top:10px;
+}
+</style>
+</head>
+
+<body>
+
+<div class="sidebar">
+    <h2>🧠 APT Pulse</h2>
+    <p onclick="switchTab('dashboard')">Dashboard</p>
+    <p onclick="switchTab('live')">Live Traffic</p>
+</div>
+
+<div class="main">
+
+<div class="status-bar">
+    <span>🟢 System Active</span>
+    <span>Model: XGBoost (APT Mode)</span>
+</div>
+
+<h1>APT Pulse: Threat Prediction System</h1>
+
+<div class="card">
+    <div class="upload-box" onclick="triggerUpload()">
+        <span id="uploadText">Upload CSV File</span>
+        <input type="file" id="fileInput" hidden>
+    </div>
+
+    <br>
+    <p>Detection Threshold: <b id="thresholdText">Auto</b></p>
+    <br>
+
+    <button onclick="uploadFile()">Analyze</button>
+    <button onclick="downloadReport()">Download Report</button>
+</div>
+
+<div id="alerts"></div>
+
+<div class="card">
+    <h3>Threat Level</h3>
+    <div class="progress-bar"><div id="threatFill"></div></div>
+    <div id="threatLabel"></div>
+</div>
+
+<div class="card">
+    <h3>Detection Summary</h3>
+    <p id="summary"></p>
+
+    <!-- 🔥 LLM SUMMARY -->
+    <div id="llmSummary" class="ai-box"></div>
+</div>
+
+<div class="card">
+    <h3>Attack Timeline</h3>
+    <canvas id="timeline"></canvas>
+</div>
+
+<h2 style="margin-top:30px;">Analytics & Explainability</h2>
+
+<div class="grid">
+
+<div class="card">
+    <h3>Top Risk Windows</h3>
+    <div id="windows"></div>
+</div>
+
+<div class="card">
+    <h3>Feature Impact (SHAP)</h3>
+    <canvas id="shapChart"></canvas>
+</div>
+
+<div class="card">
+    <h3>Top Risk Factors</h3>
+    <div id="factors"></div>
+</div>
+
+<div class="card">
+    <h3>Traffic Stats</h3>
+    <canvas id="trafficChart"></canvas>
+</div>
+
+</div>
+
+<div class="card">
+    <h3>Attack History (Model)</h3>
+    <div id="history"></div>
+
+    <hr style="margin:20px 0; opacity:0.1;">
+
+    <h3>Attack History (Database)</h3>
+    <div id="history_db"></div>
+</div>
+
+</div>
+
+<div id="loader" class="loader">
+    <div class="spinner"></div>
+</div>
+
+<!-- 💬 CHAT -->
+<button class="chat-btn" onclick="toggleChat()">💬</button>
+
+<div class="chat-box" id="chatBox">
+    <div class="chat-messages" id="chatMessages"></div>
+
+    <div class="chat-input">
+        <input id="chatInput" placeholder="Ask about threats...">
+        <button onclick="sendChat()">Send</button>
+    </div>
+</div>
+
+<script>
+
+let timelineChart, shapChart, trafficChart;
+
+/* ================= CHAT ================= */
+
+function toggleChat(){
+let box=document.getElementById("chatBox");
+box.style.display = box.style.display==="flex" ? "none" : "flex";
+}
+
+async function sendChat(){
+let input=document.getElementById("chatInput");
+let msg=input.value;
+if(!msg) return;
+
+addMsg("user", msg);
+input.value="";
+
+let res=await fetch("http://127.0.0.1:9000/chat",{
+method:"POST",
+headers:{"Content-Type":"application/json"},
+body:JSON.stringify({message:msg})
+});
+
+let data=await res.json();
+addMsg("bot", data.answer);
+}
+
+function addMsg(role,text){
+let box=document.getElementById("chatMessages");
+box.innerHTML+=`<div class="msg-${role}"><span>${text}</span></div>`;
+box.scrollTop=box.scrollHeight;
+}
+
+/* ================= CSV ================= */
+
+async function uploadFile(){
+
+let file=document.getElementById("fileInput").files[0];
+if(!file)return alert("Upload file");
+
+let formData=new FormData();
+formData.append("file",file);
+
+document.getElementById("loader").style.display="flex";
+
+/* MODEL */
+let res=await fetch("http://127.0.0.1:9000/predict_csv",{method:"POST",body:formData});
+let data=await res.json();
+
+/* LLM */
+/* LLM */
+let formData2 = new FormData();
+formData2.append("file", file);
+
+let llmRes = await fetch("http://127.0.0.1:9000/llm_summary", {
+    method: "POST",
+    body: formData2
+});
+
+let llmData = await llmRes.json();
+
+document.getElementById("loader").style.display = "none";
+
+if (data.error) return alert(data.error);
+
+// threshold (без падения)
+if (data.threshold_used !== undefined) {
+    document.getElementById("thresholdText").innerText = data.threshold_used.toFixed(4);
+} else {
+    document.getElementById("thresholdText").innerText = "Auto";
+}
+
+// основные метрики
+renderAlerts(data);
+animateThreat(data.attack_ratio);
+drawTimeline(data.timeline);
+
+// 🔥 ФИКС: защита от undefined (ОЧЕНЬ ВАЖНО)
+if (data.top_risk_windows) renderWindows(data.top_risk_windows);
+if (data.shap_explain) drawSHAP(data.shap_explain);
+if (data.risk_factors) renderFactors(data.risk_factors);
+if (data.traffic_stats) drawTraffic(data.traffic_stats);
+if (data.history) renderHistory(data.history);
+
+// summary (обычный)
+document.getElementById("summary").innerText = data.ai_summary || "Analysis completed";
+
+// 🔥 LLM summary (главное!)
+document.getElementById("llmSummary").innerText = llmData.llm_summary || "LLM не дала ответ";
+
+/* 🔥 LLM OUTPUT */
+document.getElementById("llmSummary").innerText = llmData.llm_summary;
+
+/* DB */
+loadHistoryDB();
+}
+
+/* ================= EXISTING CODE (НЕ ТРОГАЕМ) ================= */
+
+function renderAlerts(data){
+let c=data.alert_level==="CRITICAL"?"#ff0000":data.alert_level==="HIGH"?"#ff3b3b":data.alert_level==="MEDIUM"?"orange":"green";
+document.getElementById("alerts").innerHTML=`<div class="alert" style="background:${c}">${data.alert_level} THREAT</div>`;
+}
+
+function animateThreat(r){
+let p=(r||0)*100;
+document.getElementById("threatFill").style.width=p+"%";
+document.getElementById("threatLabel").innerText=p.toFixed(1)+"% risk";
+}
+
+function drawTimeline(t){
+if(timelineChart)timelineChart.destroy();
+timelineChart=new Chart(document.getElementById("timeline"),{
+type:"line",
+data:{labels:t.map((_,i)=>i),
+datasets:[{label:"Threat",data:t,borderColor:"#4ea1ff"}]}
+});
+}
+
+function renderWindows(w){
+let c=document.getElementById("windows");c.innerHTML="";
+w.slice(0,8).forEach(x=>{
+let percent=(x.probability*100).toFixed(1);
+c.innerHTML+=`
+<div style="margin-bottom:10px;">
+<div style="display:flex;justify-content:space-between;">
+<span>Window ${x.window}</span>
+<span>${percent}%</span>
+</div>
+<div style="height:8px;background:rgba(255,255,255,0.05);border-radius:6px;">
+<div style="width:${percent}%;height:100%;background:linear-gradient(90deg,#22c55e,#f59e0b,#ef4444);border-radius:6px;"></div>
+</div>
+</div>`;
+});
+}
+
+function drawSHAP(s){
+if(shapChart) shapChart.destroy();
+let top = s.sort((a,b)=>Math.abs(b.impact)-Math.abs(a.impact)).slice(0,8);
+let colors = top.map(x => x.impact > 0 ? "#ef4444" : "#3b82f6");
+shapChart=new Chart(document.getElementById("shapChart"),{
+type:"bar",
+data:{labels:top.map(x=>x.feature),
+datasets:[{data:top.map(x=>x.impact),backgroundColor:colors}]},
+options:{indexAxis:'y',plugins:{legend:{display:false}}}
+});
+}
+
+function renderFactors(f){
+let el=document.getElementById("factors");
+el.innerHTML=f.map(x=>`<p>${x.feature}</p>`).join("");
+}
+
+function drawTraffic(s){
+if(trafficChart) trafficChart.destroy();
+trafficChart=new Chart(document.getElementById("trafficChart"),{
+type:"bar",
+data:{
+labels:["Avg","Max","Std"],
+datasets:[{
+data:[s.avg_probability,s.max_probability,s.std_probability],
+backgroundColor:["#22c55e","#ef4444","#f59e0b"]
+}]
+}
+});
+}
+
+function renderHistory(h){
+let el=document.getElementById("history");
+el.innerHTML="";
+h.forEach(x=>{
+el.innerHTML+=`<p>Window ${x.window} (${(x.probability*100).toFixed(1)}%)
+<button onclick="explainLLM(${x.window}, ${x.probability})">Explain</button></p>`;
+});
+}
+
+/* 🔥 LLM explain */
+function explainLLM(id, prob){
+sendQuick(`Explain anomaly window ${id} with probability ${prob}`);
+}
+
+function sendQuick(q){
+addMsg("user", q);
+
+fetch("http://127.0.0.1:9000/chat",{
+method:"POST",
+headers:{"Content-Type":"application/json"},
+body:JSON.stringify({message:q})
+})
+.then(r=>r.json())
+.then(d=>addMsg("bot", d.answer));
+}
+
+async function loadHistoryDB(){
+let res = await fetch("http://127.0.0.1:9000/history_db");
+let data = await res.json();
+
+let el = document.getElementById("history_db");
+el.innerHTML = "";
+
+data.forEach(row => {
+
+let color =
+row.severity === "CRITICAL" ? "#ff0000" :
+row.severity === "HIGH" ? "#ff3b3b" :
+row.severity === "MEDIUM" ? "orange" :
+"#22c55e";
+
+el.innerHTML += `
+<div style="margin-bottom:12px;padding:12px;border-radius:10px;background:rgba(255,255,255,0.03);border-left:4px solid ${color};">
+<div style="display:flex;justify-content:space-between;">
+<span><b>${row.attack_type}</b></span>
+<span style="opacity:0.6;">${row.timestamp}</span>
+</div>
+<div style="margin-top:6px;font-size:14px;opacity:0.8;">
+IP: ${row.ip} | MITRE: ${row.mitre}
+</div>
+<div style="margin-top:6px;">
+Risk: ${(row.probability*100).toFixed(1)}%
+</div>
+</div>`;
+});
+}
+
+function downloadReport(){
+let blob=new Blob(["APT Report"],{type:"text/plain"});
+let a=document.createElement("a");
+a.href=URL.createObjectURL(blob);
+a.download="report.txt";
+a.click();
+}
+
+function switchTab(t){
+alert("Coming soon: "+t);
+}
+
+function triggerUpload(){
+document.getElementById("fileInput").click();
+}
+
+loadHistoryDB();
+
+</script>
+
+</body>
+</html>
